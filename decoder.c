@@ -1,0 +1,64 @@
+#include <stdio.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+
+int main(void) {
+    // Real DF17 ADS-B packet (14 bytes = 112 bits)! 
+    // Consider this a harcoded test case
+    // uint8_t testPacket[14] = {
+    //     0x8D, 0x48, 0x40, 0xD6, 0x20, 0x2C, 0xC3,
+    //     0x71, 0xC3, 0x2C, 0xE0, 0x57, 0x60, 0x98
+    // };
+    uint8_t testPacket[14] = {
+    0x8D, 0x40, 0x62, 0x1D, 0x58, 0xC3, 0x82,
+    0xD6, 0x90, 0xC8, 0xAC, 0x28, 0x63, 0xA7
+    };
+
+    uint8_t downLinkFormat = testPacket[0] >> 3;
+    if (downLinkFormat == 17) {
+        uint32_t icaoAddress = (uint32_t) testPacket[1] << 16 | (uint32_t) testPacket[2] << 8| (uint32_t) testPacket[3];
+        printf("ICAO Address: %06X\n", icaoAddress);
+
+        uint8_t typeCode = testPacket[4] >> 3;
+
+        if (typeCode >= 1 && typeCode <= 4){
+            const char charset[] = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ##### ###############0123456789######";
+            uint64_t callSignBits = (uint64_t) testPacket[5] << 40 | (uint64_t) testPacket[6] << 32 | (uint64_t) testPacket[7] << 24 | (uint64_t) testPacket[8] << 16 | (uint64_t) testPacket[9] << 8 | (uint64_t) testPacket[10];
+            char callsign[9];
+
+            for (int i = 0; i < 8; i++) {
+                uint8_t charIndex = (callSignBits >> (42 - (i * 6))) & 0x3F;
+                callsign[i] = charset[charIndex];
+            }
+            callsign[8] = '\0';
+            printf("Callsign: %s\n", callsign);
+        }
+        else if (typeCode >= 9 && typeCode <= 18){
+            uint16_t altitude = (uint16_t) testPacket[5] << 4 | (uint16_t) testPacket[6] >> 4;
+            uint8_t qBit = (altitude >> 4) & 1;
+
+            if (qBit == 1) {
+                uint16_t altNumber = ((altitude >> 5) << 4) | (altitude & 0x0F);
+                int altitudeFeet = (altNumber * 25) - 1000;
+                printf("Altitude: %d ft\n", altitudeFeet);
+            }
+            else {
+                printf("Altitude: 100-ft encoding (unsupported)\n");
+            }
+
+        }
+        else if (typeCode == 19){
+            printf("Velocity\n");
+        }
+        else {
+            printf("Type code unsupported\n");
+        }
+    }
+    else {
+        printf("Downlink Format: Not an ADS-B message\n");
+    }
+
+    return 0;
+}
