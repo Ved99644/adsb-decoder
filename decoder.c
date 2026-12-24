@@ -3,11 +3,38 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
-void decodeCprGlobal(uint32_t cprLatEven, uint32_t cprLatOdd) {
+
+int getCprLonZones(double latDeg) {
+    if (latDeg == 0) {
+        return 59;
+    }
+    if (fabs(latDeg) >= 87) {
+        return 1;
+    }
+    const double pi = 3.14159265358979323846;
+    double latRed = latDeg * (pi/180.0);
+    double numerator = 1.0 - cos(pi/30.0);
+    double cosLat = cos(latRed);
+    double denominator = cosLat * cosLat;
+    double innerVal = 1 - (numerator/denominator);
+    double result = (2.0 * pi) / acos(innerVal);
+    return (int)floor(result);
+}
+
+void decodeCprGlobal(uint32_t cprLatEven, uint32_t cprLatOdd, uint32_t cprLonEven, uint32_t cprLonOdd) {
     double latCprEven = cprLatEven /  131072.0;
     double latCprOdd = cprLatOdd / 131072.0;
+
     int latIndex = (int)floor(59 * latCprEven - 60 * latCprOdd + 0.5);
 
+    double dLatOdd = 360.0 / 59.0;
+    int modOdd = ((latIndex % 59) + 59) % 59;
+    double latOdd = dLatOdd * (modOdd + latCprOdd);
+
+    if (latOdd >= 270.0) {
+        latOdd -= 360.0;
+    }
+    
     double dLatEven = 360.0 / 60.0;
     int modEven = ((latIndex % 60) + 60) % 60;
     double latEven = dLatEven * (modEven + latCprEven);
@@ -16,6 +43,24 @@ void decodeCprGlobal(uint32_t cprLatEven, uint32_t cprLatOdd) {
         latEven -= 360.0;
     }
     printf("Latitude: %.6f\n", latEven);
+
+    int nlEven = getCprLonZones(latEven);
+    int nlOdd = getCprLonZones(latOdd);
+
+    if (nlEven != nlOdd) {
+        printf("Zone mismatch\n");
+        return;
+    }
+    double lonCprEven = cprLonEven /  131072.0;
+    double lonCprOdd = cprLonOdd / 131072.0;
+    int lonIndex = (int)floor(lonCprEven * (nlEven - 1) - lonCprOdd * nlEven + 0.5);
+    double dLon = (360.0/nlEven);
+    int modLon =((lonIndex % nlEven) + nlEven) % nlEven;
+    double lon = dLon * (modLon + lonCprEven);
+    if (lon >= 180.0) {
+        latEven -= 360.0;
+    }
+    printf("Longitude: %.6f\n", lon);
 }
 
 int main(void) {
@@ -71,7 +116,7 @@ int main(void) {
             printf("CPR Format: %u\n", cprFormat);
             printf("CPR Lat: %u\n", cprLat);
             printf("CPR Lon: %u\n", cprLon);
-            decodeCprGlobal(cprLat, 74158);
+            decodeCprGlobal(cprLat, 74158, cprLon, 50194);
             
 
         }
