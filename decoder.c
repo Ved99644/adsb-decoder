@@ -3,6 +3,20 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+void decodeCprGlobal(uint32_t cprLatEven, uint32_t cprLatOdd) {
+    double latCprEven = cprLatEven /  131072.0;
+    double latCprOdd = cprLatOdd / 131072.0;
+    int latIndex = (int)floor(59 * latCprEven - 60 * latCprOdd + 0.5);
+
+    double dLatEven = 360.0 / 60.0;
+    int modEven = ((latIndex % 60) + 60) % 60;
+    double latEven = dLatEven * (modEven + latCprEven);
+
+    if (latEven >= 270.0) {
+        latEven -= 360.0;
+    }
+    printf("Latitude: %.6f\n", latEven);
+}
 
 int main(void) {
     // Real DF17 ADS-B packet (14 bytes = 112 bits)! 
@@ -15,6 +29,10 @@ int main(void) {
     0x8D, 0x40, 0x62, 0x1D, 0x58, 0xC3, 0x82,
     0xD6, 0x90, 0xC8, 0xAC, 0x28, 0x63, 0xA7
     };
+    // uint8_t testPacket[14] = {
+    // 0x8D, 0x40, 0x62, 0x1D, 0x58, 0xC3, 0x86,
+    // 0x43, 0x5C, 0xC4, 0x12, 0x69, 0x2A, 0xD6
+    // };
 
     uint8_t downLinkFormat = testPacket[0] >> 3;
     if (downLinkFormat == 17) {
@@ -53,6 +71,8 @@ int main(void) {
             printf("CPR Format: %u\n", cprFormat);
             printf("CPR Lat: %u\n", cprLat);
             printf("CPR Lon: %u\n", cprLon);
+            decodeCprGlobal(cprLat, 74158);
+            
 
         }
         else if (typeCode == 19){
