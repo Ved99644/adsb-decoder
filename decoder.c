@@ -47,6 +47,12 @@ int main(void) {
             else {
                 printf("Altitude: 100-ft encoding (unsupported)\n");
             }
+            uint8_t cprFormat = (testPacket[6] >> 2) & 1;
+            uint32_t cprLat = ((uint32_t) testPacket[6] & 3) << 15 | (uint32_t) testPacket[7] << 7 | testPacket[8] >> 1;
+            uint32_t cprLon = ((uint32_t) testPacket[8] & 1) << 16 | (uint32_t) testPacket[9] << 8 | (uint32_t) testPacket[10];
+            printf("CPR Format: %u\n", cprFormat);
+            printf("CPR Lat: %u\n", cprLat);
+            printf("CPR Lon: %u\n", cprLon);
 
         }
         else if (typeCode == 19){
