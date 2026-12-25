@@ -3,6 +3,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+const double pi = 3.14159265358979323846;
+
 
 int getCprLonZones(double latDeg) {
     if (latDeg == 0) {
@@ -11,7 +13,6 @@ int getCprLonZones(double latDeg) {
     if (fabs(latDeg) >= 87) {
         return 1;
     }
-    const double pi = 3.14159265358979323846;
     double latRed = latDeg * (pi/180.0);
     double numerator = 1.0 - cos(pi/30.0);
     double cosLat = cos(latRed);
@@ -127,19 +128,35 @@ int main(void) {
             if (subType != 1) {
                 printf("Unsupported velocity subtype\n");
             }
-            int ewDirection = (uint8_t) testPacket[5] >> 2 & 1;
-            int ewRaw = ((uint8_t) testPacket[5] & 0x03) << 8 | testPacket[6];
-            int nsDirection = ((uint8_t) testPacket[7] >> 7) & 1;
-            int nsRaw = (((uint8_t) testPacket[7] & 0x7F) << 3) | ((uint8_t) testPacket[8] >> 5) & 0x07; 
-            double vEw = (double)(ewRaw - 1);
-            double vNs = (double)(nsRaw - 1);
-            if (ewRaw == -1); {
-                vEw = -vEw;
-            } 
-            if (nsRaw == -1); {
-                vNs = -vNs;
+            else {
+                int ewDirection = (uint8_t) testPacket[5] >> 2 & 1;
+                int ewRaw = ((uint8_t) testPacket[5] & 0x03) << 8 | testPacket[6];
+                int nsDirection = ((uint8_t) testPacket[7] >> 7) & 1;
+                int nsRaw = (((uint8_t) testPacket[7] & 0x7F) << 3) | (((uint8_t) testPacket[8] >> 5) & 0x07);
+                double vEw = (double)(ewRaw - 1);
+                double vNs = (double)(nsRaw - 1);
+                if (ewDirection == 1) {
+                    vEw = -vEw;
+                } 
+                if (nsDirection == 1) {
+                    vNs = -vNs;
+                }
+                double velocitySpeed = sqrt(vEw * vEw + vNs * vNs);
+                double directionAngle = atan2(vEw, vNs) * (180/pi);
+                if (directionAngle < 0) {
+                    directionAngle += 360;
+                }
+                printf("Speed: %.2f knots\n", velocitySpeed);
+                printf("Heading: %.2f deg\n", directionAngle);
+                int verticalRateSign = (uint8_t) testPacket[8] >> 3 & 1;
+                int verticalRateRaw = (((uint8_t) testPacket[8] & 0x07) << 6) | (((uint8_t) testPacket[9] >> 2) & 0x3F);
+                int verticalRateActual = (verticalRateRaw - 1) * 64;
+                if (verticalRateSign == 1) {
+                    verticalRateActual = -verticalRateActual;
+                }
+                printf("Vertical Rate: %d ft/min\n", verticalRateActual);
+
             }
-            
         }
         else {
             printf("Type code unsupported\n");
