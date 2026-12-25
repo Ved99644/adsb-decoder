@@ -70,14 +70,16 @@ int main(void) {
     //     0x8D, 0x48, 0x40, 0xD6, 0x20, 0x2C, 0xC3,
     //     0x71, 0xC3, 0x2C, 0xE0, 0x57, 0x60, 0x98
     // };
-    uint8_t testPacket[14] = {
-    0x8D, 0x40, 0x62, 0x1D, 0x58, 0xC3, 0x82,
-    0xD6, 0x90, 0xC8, 0xAC, 0x28, 0x63, 0xA7
-    };
+    // uint8_t testPacket[14] = {
+    // 0x8D, 0x40, 0x62, 0x1D, 0x58, 0xC3, 0x82,
+    // 0xD6, 0x90, 0xC8, 0xAC, 0x28, 0x63, 0xA7
+    // };
     // uint8_t testPacket[14] = {
     // 0x8D, 0x40, 0x62, 0x1D, 0x58, 0xC3, 0x86,
     // 0x43, 0x5C, 0xC4, 0x12, 0x69, 0x2A, 0xD6
     // };
+    uint8_t testPacket[14] = { 0x8D, 0x48, 0x50, 0x20, 0x99, 0x44, 0x09, 0x94, 0x08, 0x38, 0x17, 0x5B, 0x28, 0x4F};
+
 
     uint8_t downLinkFormat = testPacket[0] >> 3;
     if (downLinkFormat == 17) {
@@ -120,8 +122,24 @@ int main(void) {
             
 
         }
-        else if (typeCode == 19){
-            printf("Velocity\n");
+        else if (typeCode == 19) {
+            uint8_t subType = (uint8_t) testPacket[4] & 0x07;
+            if (subType != 1) {
+                printf("Unsupported velocity subtype\n");
+            }
+            int ewDirection = (uint8_t) testPacket[5] >> 2 & 1;
+            int ewRaw = ((uint8_t) testPacket[5] & 0x03) << 8 | testPacket[6];
+            int nsDirection = ((uint8_t) testPacket[7] >> 7) & 1;
+            int nsRaw = (((uint8_t) testPacket[7] & 0x7F) << 3) | ((uint8_t) testPacket[8] >> 5) & 0x07; 
+            double vEw = (double)(ewRaw - 1);
+            double vNs = (double)(nsRaw - 1);
+            if (ewRaw == -1); {
+                vEw = -vEw;
+            } 
+            if (nsRaw == -1); {
+                vNs = -vNs;
+            }
+            
         }
         else {
             printf("Type code unsupported\n");
