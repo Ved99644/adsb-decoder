@@ -318,11 +318,20 @@ int main(void) {
     int preambleCount = 0;
     for (int i = 0; i <= numSamples - 240; i++) {
         if (Preamble(loudness, i) == 1) {
+            uint8_t packet[14] = {0};
+            for (int b = 0; b < 112; b++){
+                float first = loudness[i + 16 + b * 2];
+                float second = loudness[i + 16 + b * 2 + 1];
+                if (first > second) {
+                    packet[b / 8] |= (1 << (7 - (b % 8)));
+                }
+            }
+            processPacket(packet, fleet, &planeCount);
             preambleCount++;
         }
-        printf("Found %d preambles\n", preambleCount);
-        free(loudness);
     }
+    printf("Found %d preambles\n", preambleCount);
+    free(loudness);
     // FILE *file = fopen("packets.txt", "r");
     // if (file == NULL) {
     //     printf("Error: could not open packets.txt\n");
