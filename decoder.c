@@ -35,6 +35,47 @@ void computeMagnitude(uint8_t IQ[], float loudness[], int numSamples){
     }
 }
 
+int Preamble(float loudness[], int i) {
+    float s0 = loudness[i + 0];
+    float s2 = loudness[i + 2];
+    float s7 = loudness[i + 7];
+    float s9 = loudness[i + 9];
+    if (s0 <= loudness[i + 1]) {
+        return 0;
+    }
+    if (s2 <= loudness[i + 1] || s2 <= loudness[i + 3]) {
+        return 0;
+    }
+    if (s7 <= loudness[i + 6] || s7 <= loudness[i + 8]) {
+        return 0;
+    }
+    if (s9 <= loudness[i + 8] || s9  <= loudness[i + 10]) {
+        return 0;
+    }
+    float high = (s0 + s2 + s7 + s9) / 4.0f;
+    float low = (high) / 3.0f;
+    if (loudness[i + 4] >= low) {
+        return 0;
+    }
+    if (loudness[i + 5] >= low) {
+        return 0;
+    }
+    if (loudness[i + 11] >= low) {
+        return 0;
+    }
+    if (loudness[i + 12] >= low) {
+        return 0;
+    }
+    if (loudness[i + 13] >= low) {
+        return 0;
+    }
+    if (loudness[i + 14] >= low) {
+        return 0;
+    }
+    return 1;
+}
+
+
 int findOrAddAircraft(Aircraft *fleet, int *planeCount, uint32_t icao) {
     for (int i = 0; i < *planeCount; i++) {
         if (fleet[i].icao == icao) {
@@ -274,7 +315,14 @@ int main(void) {
     fclose(file);
     computeMagnitude(rawBytes, loudness, numSamples);
     free(rawBytes);
-    free(loudness);
+    int preambleCount = 0;
+    for (int i = 0; i <= numSamples - 240; i++) {
+        if (Preamble(loudness, i) == 1) {
+            preambleCount++;
+        }
+        printf("Found %d preambles\n", preambleCount);
+        free(loudness);
+    }
     // FILE *file = fopen("packets.txt", "r");
     // if (file == NULL) {
     //     printf("Error: could not open packets.txt\n");
