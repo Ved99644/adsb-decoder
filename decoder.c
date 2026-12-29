@@ -26,6 +26,15 @@ typedef struct {
     int hasVelocity;
 } Aircraft;
 
+void computeMagnitude(uint8_t IQ[], float loudness[], int numSamples){
+    for (int k = 0; k < numSamples; k++) {
+        float I = IQ[k * 2] - 127.5f;
+        float Q = IQ[k * 2 + 1] - 127.5f;
+        float magnitude = I * I + Q * Q;
+        loudness[k] = magnitude;
+    }
+}
+
 int findOrAddAircraft(Aircraft *fleet, int *planeCount, uint32_t icao) {
     for (int i = 0; i < *planeCount; i++) {
         if (fleet[i].icao == icao) {
@@ -245,28 +254,49 @@ void processPacket(uint8_t *packet, Aircraft *fleet, int *planeCount) {
 int main(void) {
     Aircraft fleet[100] = {0};
     int planeCount = 0;
-    FILE *file = fopen("packets.txt", "r");
+    FILE *file = fopen("capture.bin", "rb");
     if (file == NULL) {
-        printf("Error: could not open packets.txt\n");
+        printf("Error: could not open capture.bin\n");
         return 1;
     }
-    
-    char line[64];
-    while (fgets(line, sizeof(line), file) != NULL) {
-        if (strlen(line) < 28) {
-            continue; // skip blank or short lines
-        }
-
-        uint8_t packet[14];
-        for (int i = 0; i < 14; i++) {
-            unsigned int byteVal;
-            sscanf(&line[i * 2], "%2x", &byteVal);
-            packet[i] = (uint8_t)byteVal;
-        }
-
-        processPacket(packet, fleet, &planeCount);
+    fseek(file, 0, SEEK_END); // Flips the bookmark to the last byte
+    long fileSize = ftell(file); //Tells where the bookmark is at. Since its at the last byte then that will be the fileSize
+    rewind(file); //Goes to Byte 0
+    int numSamples =  fileSize / 2;
+    uint8_t *rawBytes= malloc(fileSize);
+    float *loudness = malloc(numSamples * sizeof(float));
+    if (rawBytes == NULL || loudness == NULL) {
+        printf("Out of Space\n");
+        fclose(file);
+        return 1;
     }
+    fread(rawBytes, 1, fileSize, file);
     fclose(file);
+    computeMagnitude(rawBytes, loudness, numSamples);
+    free(rawBytes);
+    free(loudness);
+    // FILE *file = fopen("packets.txt", "r");
+    // if (file == NULL) {
+    //     printf("Error: could not open packets.txt\n");
+    //     return 1;
+    // }
+
+    // char line[64];
+    // while (fgets(line, sizeof(line), file) != NULL) {
+    //     if (strlen(line) < 28) {
+    //         continue; // skip blank or short lines
+    //     }
+
+    //     uint8_t packet[14];
+    //     for (int i = 0; i < 14; i++) {
+    //         unsigned int byteVal;
+    //         sscanf(&line[i * 2], "%2x", &byteVal);
+    //         packet[i] = (uint8_t)byteVal;
+    //     }
+
+    //     processPacket(packet, fleet, &planeCount);
+    // }
+    // fclose(file);
 
     for (int j = 0; j < planeCount; j++) {
         printf("ICAO: %06X\n", fleet[j].icao);
