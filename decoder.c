@@ -5,6 +5,43 @@
 #include <math.h>
 const double pi = 3.14159265358979323846;
 
+typedef struct {
+    uint32_t icao;
+    char callsign[9];
+    int altitude;
+    int verticalRate;
+    double lat;
+    double lon;
+    double speed;
+    double heading;
+    int evenLat;
+    int evenLon;
+    int oddLat;
+    int oddLon;
+    int hasEven;
+    int hasOdd;
+    int hasCallSign;
+    int hasAltitude;
+    int hasPosition;
+    int hasVelocity;
+} Aircraft;
+
+int findOrAddAircraft(Aircraft *fleet, int *planeCount, uint32_t icao) {
+    for (int i = 0; i < *planeCount; i++) {
+        if (fleet[i].icao == icao) {
+            return i;
+        }  
+    }
+    if (*planeCount < 100) {
+        fleet[*planeCount].icao = icao;
+        int newIndex = *planeCount;
+        (*planeCount)++;
+        return newIndex;
+    }
+
+    return -1;
+
+}
 
 int getCprLonZones(double latDeg) {
     if (latDeg == 0) {
@@ -22,7 +59,7 @@ int getCprLonZones(double latDeg) {
     return (int)floor(result);
 }
 
-void decodeCprGlobal(uint32_t cprLatEven, uint32_t cprLatOdd, uint32_t cprLonEven, uint32_t cprLonOdd) {
+int decodeCprGlobal(uint32_t cprLatEven, uint32_t cprLatOdd, uint32_t cprLonEven, uint32_t cprLonOdd, double *outLat, double *outLon) {
     double latCprEven = cprLatEven /  131072.0;
     double latCprOdd = cprLatOdd / 131072.0;
 
@@ -50,7 +87,7 @@ void decodeCprGlobal(uint32_t cprLatEven, uint32_t cprLatOdd, uint32_t cprLonEve
 
     if (nlEven != nlOdd) {
         printf("Zone mismatch\n");
-        return;
+        return 0;
     }
     double lonCprEven = cprLonEven /  131072.0;
     double lonCprOdd = cprLonOdd / 131072.0;
@@ -59,16 +96,19 @@ void decodeCprGlobal(uint32_t cprLatEven, uint32_t cprLatOdd, uint32_t cprLonEve
     int modLon =((lonIndex % nlEven) + nlEven) % nlEven;
     double lon = dLon * (modLon + lonCprEven);
     if (lon >= 180.0) {
-        latEven -= 360.0;
+        lon -= 360.0;
     }
     printf("Longitude: %.6f\n", lon);
+    *outLat = latEven;
+    *outLon = lon;
+    return 1;
 }
 
-int checkCRC(uint8_t *packet) {
+int checkCRC(uint8_t *testPacket) {
     uint32_t crc = 0;
     uint32_t poly = 0xFFF409;
     for (int i = 0; i < 11; i++) {
-        crc ^= ((uint32_t)packet[i] << 16);
+        crc ^= ((uint32_t)testPacket[i] << 16);
         for (int bit = 0; bit < 8; bit++) {
             if (crc & 0x800000) {
                 crc = (crc << 1) ^ poly;
@@ -80,81 +120,86 @@ int checkCRC(uint8_t *packet) {
         
         }
     } 
-    uint32_t packetCrc = ((uint32_t)packet[11] << 16) | ((uint32_t)packet[12] << 8) | (uint32_t)packet[13];
+    uint32_t packetCrc = ((uint32_t)testPacket[11] << 16) | ((uint32_t)testPacket[12] << 8) | (uint32_t)testPacket[13];
     return (crc == packetCrc);
 
 }
 
-int main(void) {
-    // Real DF17 ADS-B packet (14 bytes = 112 bits)! 
-    // Consider this a harcoded test case
-    // uint8_t testPacket[14] = {
-    //     0x8D, 0x48, 0x40, 0xD6, 0x20, 0x2C, 0xC3,
-    //     0x71, 0xC3, 0x2C, 0xE0, 0x57, 0x60, 0x98
-    // };
-    // uint8_t testPacket[14] = {
-    // 0x8D, 0x40, 0x62, 0x1D, 0x58, 0xC3, 0x82,
-    // 0xD6, 0x90, 0xC8, 0xAC, 0x28, 0x63, 0xA7
-    // };
-    // uint8_t testPacket[14] = {
-    // 0x8D, 0x40, 0x62, 0x1D, 0x58, 0xC3, 0x86,
-    // 0x43, 0x5C, 0xC4, 0x12, 0x69, 0x2A, 0xD6
-    // };
-    uint8_t testPacket[14] = { 0x8D, 0x48, 0x50, 0x20, 0x99, 0x44, 0x09, 0x94, 0x08, 0x38, 0x17, 0x5B, 0x28, 0x4F};
-
-
-    uint8_t downLinkFormat = testPacket[0] >> 3;
-    if (checkCRC(testPacket) == 1) {
+void processPacket(uint8_t *packet, Aircraft *fleet, int *planeCount) {
+    uint8_t downLinkFormat = packet[0] >> 3;
+    if (checkCRC(packet) == 1) {
         if (downLinkFormat == 17) {
-            uint32_t icaoAddress = (uint32_t) testPacket[1] << 16 | (uint32_t) testPacket[2] << 8| (uint32_t) testPacket[3];
+            uint32_t icaoAddress = (uint32_t) packet[1] << 16 | (uint32_t) packet[2] << 8| (uint32_t) packet[3];
+            int idx = findOrAddAircraft(fleet, planeCount, icaoAddress);
+            if (idx == -1) {
+                return;
+            }
             printf("ICAO Address: %06X\n", icaoAddress);
 
-            uint8_t typeCode = testPacket[4] >> 3;
+            uint8_t typeCode = packet[4] >> 3;
 
             if (typeCode >= 1 && typeCode <= 4){
+                fleet[idx].hasCallSign = 1;
                 const char charset[] = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ##### ###############0123456789######";
-                uint64_t callSignBits = (uint64_t) testPacket[5] << 40 | (uint64_t) testPacket[6] << 32 | (uint64_t) testPacket[7] << 24 | (uint64_t) testPacket[8] << 16 | (uint64_t) testPacket[9] << 8 | (uint64_t) testPacket[10];
-                char callsign[9];
+                uint64_t callSignBits = (uint64_t) packet[5] << 40 | (uint64_t) packet[6] << 32 | (uint64_t) packet[7] << 24 | (uint64_t) packet[8] << 16 | (uint64_t) packet[9] << 8 | (uint64_t) packet[10];
 
                 for (int i = 0; i < 8; i++) {
                     uint8_t charIndex = (callSignBits >> (42 - (i * 6))) & 0x3F;
-                    callsign[i] = charset[charIndex];
+                    fleet[idx].callsign[i] = charset[charIndex];
                 }
-                callsign[8] = '\0';
-                printf("Callsign: %s\n", callsign);
+                fleet[idx].callsign[8] = '\0';
+                printf("Callsign: %s\n", fleet[idx].callsign);
             }
             else if (typeCode >= 9 && typeCode <= 18){
-                uint16_t altitude = (uint16_t) testPacket[5] << 4 | (uint16_t) testPacket[6] >> 4;
+                fleet[idx].hasAltitude = 1;
+                uint16_t altitude = (uint16_t) packet[5] << 4 | (uint16_t) packet[6] >> 4;
                 uint8_t qBit = (altitude >> 4) & 1;
 
                 if (qBit == 1) {
                     uint16_t altNumber = ((altitude >> 5) << 4) | (altitude & 0x0F);
                     int altitudeFeet = (altNumber * 25) - 1000;
-                    printf("Altitude: %d ft\n", altitudeFeet);
+                    fleet[idx].altitude = altitudeFeet;
+                    printf("Altitude: %d ft\n", fleet[idx].altitude);
                 }
                 else {
                     printf("Altitude: 100-ft encoding (unsupported)\n");
                 }
-                uint8_t cprFormat = (testPacket[6] >> 2) & 1;
-                uint32_t cprLat = ((uint32_t) testPacket[6] & 3) << 15 | (uint32_t) testPacket[7] << 7 | testPacket[8] >> 1;
-                uint32_t cprLon = ((uint32_t) testPacket[8] & 1) << 16 | (uint32_t) testPacket[9] << 8 | (uint32_t) testPacket[10];
+                uint8_t cprFormat = (packet[6] >> 2) & 1;
+                uint32_t cprLat = ((uint32_t) packet[6] & 3) << 15 | (uint32_t) packet[7] << 7 | packet[8] >> 1;
+                uint32_t cprLon = ((uint32_t) packet[8] & 1) << 16 | (uint32_t) packet[9] << 8 | (uint32_t) packet[10];
                 printf("CPR Format: %u\n", cprFormat);
                 printf("CPR Lat: %u\n", cprLat);
                 printf("CPR Lon: %u\n", cprLon);
-                decodeCprGlobal(cprLat, 74158, cprLon, 50194);
+                if (cprFormat == 0) {
+                    fleet[idx].evenLat = cprLat;
+                    fleet[idx].evenLon = cprLon;
+                    fleet[idx].hasEven = 1;
+                }
+                else {
+                    fleet[idx].oddLat = cprLat;
+                    fleet[idx].oddLon = cprLon;
+                    fleet[idx].hasOdd = 1;
+                }
+                if (fleet[idx].hasEven && fleet[idx].hasOdd) {
+                    int success = decodeCprGlobal(fleet[idx].evenLat, fleet[idx].oddLat, fleet[idx].evenLon, fleet[idx].oddLon, &fleet[idx].lat, &fleet[idx].lon);
+                    if (success == 1) {
+                        fleet[idx].hasPosition = 1;
+                    }
+                }
                 
 
             }
             else if (typeCode == 19) {
-                uint8_t subType = (uint8_t) testPacket[4] & 0x07;
+                uint8_t subType = (uint8_t) packet[4] & 0x07;
+                fleet[idx].hasVelocity = 1;
                 if (subType != 1) {
                     printf("Unsupported velocity subtype\n");
                 }
                 else {
-                    int ewDirection = (uint8_t) testPacket[5] >> 2 & 1;
-                    int ewRaw = ((uint8_t) testPacket[5] & 0x03) << 8 | testPacket[6];
-                    int nsDirection = ((uint8_t) testPacket[7] >> 7) & 1;
-                    int nsRaw = (((uint8_t) testPacket[7] & 0x7F) << 3) | (((uint8_t) testPacket[8] >> 5) & 0x07);
+                    int ewDirection = (uint8_t) packet[5] >> 2 & 1;
+                    int ewRaw = ((uint8_t) packet[5] & 0x03) << 8 | packet[6];
+                    int nsDirection = ((uint8_t) packet[7] >> 7) & 1;
+                    int nsRaw = (((uint8_t) packet[7] & 0x7F) << 3) | (((uint8_t) packet[8] >> 5) & 0x07);
                     double vEw = (double)(ewRaw - 1);
                     double vNs = (double)(nsRaw - 1);
                     if (ewDirection == 1) {
@@ -165,17 +210,20 @@ int main(void) {
                     }
                     double velocitySpeed = sqrt(vEw * vEw + vNs * vNs);
                     double directionAngle = atan2(vEw, vNs) * (180/pi);
+                    fleet[idx].speed = velocitySpeed;
                     if (directionAngle < 0) {
                         directionAngle += 360;
                     }
+                    fleet[idx].heading = directionAngle;
                     printf("Speed: %.2f knots\n", velocitySpeed);
                     printf("Heading: %.2f deg\n", directionAngle);
-                    int verticalRateSign = (uint8_t) testPacket[8] >> 3 & 1;
-                    int verticalRateRaw = (((uint8_t) testPacket[8] & 0x07) << 6) | (((uint8_t) testPacket[9] >> 2) & 0x3F);
+                    int verticalRateSign = (uint8_t) packet[8] >> 3 & 1;
+                    int verticalRateRaw = (((uint8_t) packet[8] & 0x07) << 6) | (((uint8_t) packet[9] >> 2) & 0x3F);
                     int verticalRateActual = (verticalRateRaw - 1) * 64;
                     if (verticalRateSign == 1) {
                         verticalRateActual = -verticalRateActual;
                     }
+                    fleet[idx].verticalRate = verticalRateActual;
                     printf("Vertical Rate: %d ft/min\n", verticalRateActual);
 
                 }
@@ -192,5 +240,54 @@ int main(void) {
     else {
         printf("CRC Failed: Corrupted packet\n");
     }
+}
+
+int main(void) {
+    Aircraft fleet[100] = {0};
+    int planeCount = 0;
+    uint8_t testPacket[4][14] = {
+    // Packet 0 (14 bytes) - Callsign(4840D6)
+    {0x8D, 0x48, 0x40, 0xD6, 0x20, 0x2C, 0xC3, 0x71, 0xC3, 0x2C, 0xE0, 0x57, 0x60, 0x98},
+    // Packet 1 (14 bytes) - Even Position(40621D)
+    {0x8D, 0x40, 0x62, 0x1D, 0x58, 0xC3, 0x82, 0xD6, 0x90, 0xC8, 0xAC, 0x28, 0x63, 0xA7},
+    // Packet 2 (14 bytes) - Odd Position(40621D)
+    {0x8D, 0x40, 0x62, 0x1D, 0x58, 0xC3, 0x86, 0x43, 0x5C, 0xC4, 0x12, 0x69, 0x2A, 0xD6},
+    // Packet 3 (14 bytes) - Velocity(485020)
+    {0x8D, 0x48, 0x50, 0x20, 0x99, 0x44, 0x09, 0x94, 0x08, 0x38, 0x17, 0x5B, 0x28, 0x4F}
+    };
+    for (int i = 0; i < 4; i++) {
+        processPacket(testPacket[i], fleet, &planeCount);
+    }
+    for (int j = 0; j < planeCount; j++) {
+        printf("ICAO: %06X\n", fleet[j].icao);
+
+        if (fleet[j].hasCallSign) {
+            printf("Callsign: %s\n", fleet[j].callsign);
+        } else {
+            printf("Callsign: ---\n");
+        }
+
+        if (fleet[j].hasAltitude) {
+            printf("Altitude: %d ft\n", fleet[j].altitude);
+        } else {
+            printf("Altitude: ---\n");
+        }
+
+        if (fleet[j].hasPosition) {
+            printf("Position: %.6f, %.6f\n", fleet[j].lat, fleet[j].lon);
+        } else {
+            printf("Position: ---\n");
+        }
+
+        if (fleet[j].hasVelocity) {
+            printf("Speed: %.2f | Heading: %.2f | Vertical Rate: %d\n",
+                   fleet[j].speed, fleet[j].heading, fleet[j].verticalRate);
+        } else {
+            printf("Velocity: ---\n");
+        }
+
+        printf("\n");
+    }
     return 0;
 }
+
