@@ -245,19 +245,29 @@ void processPacket(uint8_t *packet, Aircraft *fleet, int *planeCount) {
 int main(void) {
     Aircraft fleet[100] = {0};
     int planeCount = 0;
-    uint8_t testPacket[4][14] = {
-    // Packet 0 (14 bytes) - Callsign(4840D6)
-    {0x8D, 0x48, 0x40, 0xD6, 0x20, 0x2C, 0xC3, 0x71, 0xC3, 0x2C, 0xE0, 0x57, 0x60, 0x98},
-    // Packet 1 (14 bytes) - Even Position(40621D)
-    {0x8D, 0x40, 0x62, 0x1D, 0x58, 0xC3, 0x82, 0xD6, 0x90, 0xC8, 0xAC, 0x28, 0x63, 0xA7},
-    // Packet 2 (14 bytes) - Odd Position(40621D)
-    {0x8D, 0x40, 0x62, 0x1D, 0x58, 0xC3, 0x86, 0x43, 0x5C, 0xC4, 0x12, 0x69, 0x2A, 0xD6},
-    // Packet 3 (14 bytes) - Velocity(485020)
-    {0x8D, 0x48, 0x50, 0x20, 0x99, 0x44, 0x09, 0x94, 0x08, 0x38, 0x17, 0x5B, 0x28, 0x4F}
-    };
-    for (int i = 0; i < 4; i++) {
-        processPacket(testPacket[i], fleet, &planeCount);
+    FILE *file = fopen("packets.txt", "r");
+    if (file == NULL) {
+        printf("Error: could not open packets.txt\n");
+        return 1;
     }
+    
+    char line[64];
+    while (fgets(line, sizeof(line), file) != NULL) {
+        if (strlen(line) < 28) {
+            continue; // skip blank or short lines
+        }
+
+        uint8_t packet[14];
+        for (int i = 0; i < 14; i++) {
+            unsigned int byteVal;
+            sscanf(&line[i * 2], "%2x", &byteVal);
+            packet[i] = (uint8_t)byteVal;
+        }
+
+        processPacket(packet, fleet, &planeCount);
+    }
+    fclose(file);
+
     for (int j = 0; j < planeCount; j++) {
         printf("ICAO: %06X\n", fleet[j].icao);
 
